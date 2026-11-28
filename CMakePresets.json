@@ -1,0 +1,43 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "host",
+      "displayName": "Host unit and virtual-bus tests (ASan + UBSan)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": {
+        "GLOBALNAV_BOARD": "host",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "gps001-rev1",
+      "displayName": "Thiemar GPS001 rev 1 (STM32F302K8, u-blox NEO-7N, µBL)",
+      "generator": "Unix Makefiles",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "binaryDir": "${sourceDir}/build/gps001-rev1",
+      "cacheVariables": {
+        "GLOBALNAV_BOARD": "gps001-rev1",
+        "CMAKE_BUILD_TYPE": "MinSizeRel"
+      }
+    },
+    {
+      "name": "gps001-rev1-swd",
+      "displayName": "Thiemar GPS001 rev 1 (SWD, no bootloader)",
+      "inherits": "gps001-rev1",
+      "binaryDir": "${sourceDir}/build/gps001-rev1-swd",
+      "cacheVariables": {
+        "GLOBALNAV_BOOTLOADER": "none"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "host", "configurePreset": "host"},
+    {"name": "gps001-rev1", "configurePreset": "gps001-rev1"},
+    {"name": "gps001-rev1-swd", "configurePreset": "gps001-rev1-swd"}
+  ],
+  "testPresets": [
+    {"name": "host", "configurePreset": "host", "output": {"outputOnFailure": true}}
+  ]
+}

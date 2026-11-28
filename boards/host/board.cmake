@@ -1,0 +1,1 @@
+set(GLOBALNAV_CHIP host)
