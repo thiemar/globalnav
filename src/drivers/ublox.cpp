@@ -38,16 +38,26 @@ constexpr uint8_t id_cfg_tp5  = 0x31;
 constexpr uint8_t id_mon_ver = 0x04;
 
 // Timings
-constexpr uint64_t reset_assert_us = 20000ULL;     // 20 ms RESET_N low pulse (NEO-7 min 1 ms)
-constexpr uint64_t reset_boot_us   = 500000ULL;    // 500 ms NEO-7 boot settling time
-constexpr uint64_t probe_dwell_us  = 350000ULL;    // 350 ms per candidate baud during autobaud
-constexpr uint64_t cfg_timeout_us  = 400000ULL;    // 400 ms ACK wait per CFG command
-constexpr uint64_t rx_watchdog_us  = 3000000ULL;   // 3.0 s silence triggers recovery
-constexpr uint64_t coalesce_us     = 25000ULL;     // 25 ms window for NAV-SOL after NAV-PVT
-constexpr uint8_t max_cfg_retries  = 3;
+constexpr uint64_t reset_assert_us   = 20000ULL;    // 20 ms RESET_N low pulse (NEO-7 min 1 ms)
+constexpr uint64_t reset_boot_us     = 600000ULL;   // 600 ms NEO-7 boot settling time
+constexpr uint64_t probe_dwell_hi_us = 400000ULL;   // 400 ms dwell at >= 38400 bps
+constexpr uint64_t probe_dwell_lo_us = 1100000ULL;  // 1.1 s dwell at <= 19200 bps (covers 1 Hz NMEA burst + MON-VER)
+constexpr uint64_t cfg_prt_switch_us = 80000ULL;    // 80 ms settle for 28 B CFG-PRT at 9600 bps + baud switch
+constexpr uint64_t cfg_timeout_us    = 500000ULL;   // 500 ms ACK wait per CFG command
+constexpr uint64_t rx_watchdog_us    = 3000000ULL;  // 3.0 s silence triggers recovery
+constexpr uint64_t coalesce_us       = 25000ULL;    // 25 ms window for NAV-SOL after NAV-PVT
+constexpr uint8_t max_cfg_retries    = 4;
 
-constexpr uint32_t probe_bauds[] = {115200, 9600, 38400, 57600, 19200, 230400};
+constexpr uint32_t probe_bauds[] = {9600, 115200, 38400, 57600, 19200, 230400};
 constexpr size_t probe_baud_count = sizeof(probe_bauds) / sizeof(probe_bauds[0]);
+
+int hex_val(uint8_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
 
 uint16_t get_u16(const uint8_t* p)
 {
@@ -251,7 +261,8 @@ void UbloxDriver::start_step(State next, uint64_t now_us)
     awaiting_ack_ = false;
     ack_received_ = false;
     nak_received_ = false;
-    mon_ver_received_ = false;
+    baud_detected_ = false;
+    probe_repolled_ = false;
     send_current_step(now_us);
 }
 
@@ -260,20 +271,22 @@ void UbloxDriver::send_current_step(uint64_t now_us)
     state_ts_us_ = now_us;
     ack_received_ = false;
     nak_received_ = false;
-    mon_ver_received_ = false;
+    baud_detected_ = false;
+    probe_repolled_ = false;
     awaiting_ack_ = false;
 
     if (uart_ == nullptr) return;
 
     switch (state_) {
     case State::probe_baud: {
-        // First probe target_baud, then walk probe_bauds[].
+        // First probe target_baud, then walk probe_bauds[] (starting with factory 9600 bps).
         const uint32_t baud = (probe_idx_ == 0) ? settings_.target_baud
                                                 : probe_bauds[(probe_idx_ - 1U) % probe_baud_count];
         (void)uart_->set_baud(baud);
         stats_.active_baud = baud;
         pstate_ = ParseState::sync1;
-        // Poll MON-VER at the candidate baud; if the receiver answers, we know its current baud.
+        nmea_state_ = 0;
+        // Poll MON-VER at the candidate baud; any valid UBX frame or NMEA sentence locks the baud.
         send_ubx(cls_mon, id_mon_ver, nullptr, 0);
         break;
     }
@@ -390,28 +403,38 @@ void UbloxDriver::poll(uint64_t now_us)
         }
         break;
 
-    case State::probe_baud:
-        if (mon_ver_received_) {
+    case State::probe_baud: {
+        const uint64_t dwell = (stats_.active_baud <= 19200U) ? probe_dwell_lo_us : probe_dwell_hi_us;
+        if (baud_detected_) {
             retry_count_ = 0;
             start_step(State::cfg_prt, now_us);
-        } else if ((now_us - state_ts_us_) >= probe_dwell_us) {
-            probe_idx_++;
-            if (probe_idx_ > probe_baud_count) {
-                // Exhausted all baud rates: pulse RESET_N and retry from scratch.
-                start_hw_reset(now_us);
-            } else {
-                send_current_step(now_us);
+        } else {
+            // Re-poll MON-VER once mid-dwell in case the first poll collided with UART settle or NMEA.
+            if (!probe_repolled_ && (now_us - state_ts_us_) >= (dwell / 2U)) {
+                probe_repolled_ = true;
+                send_ubx(cls_mon, id_mon_ver, nullptr, 0);
+            }
+            if ((now_us - state_ts_us_) >= dwell) {
+                probe_idx_++;
+                if (probe_idx_ > probe_baud_count) {
+                    // Exhausted all baud rates: pulse RESET_N and retry from scratch.
+                    start_hw_reset(now_us);
+                } else {
+                    send_current_step(now_us);
+                }
             }
         }
         break;
+    }
 
     case State::cfg_prt:
-        // When changing baud rate, switch MCU UART after the 28-byte CFG-PRT has drained (~35 ms at 9600).
-        if (stats_.active_baud != settings_.target_baud && (now_us - state_ts_us_) >= 45000ULL) {
+        // When changing baud rate, wait for CFG-PRT to finish transmitting at old baud and
+        // for NEO-7N to switch UART1, then switch MCU UART and confirm with CFG-PRT at target baud.
+        if (stats_.active_baud != settings_.target_baud && (now_us - state_ts_us_) >= cfg_prt_switch_us) {
             (void)uart_->set_baud(settings_.target_baud);
             stats_.active_baud = settings_.target_baud;
             pstate_ = ParseState::sync1;
-            // Re-send CFG-PRT at target baud so we receive a clean ACK-ACK confirming the link!
+            nmea_state_ = 0;
             send_cfg_prt(settings_.target_baud);
             state_ts_us_ = now_us;
             break;
@@ -509,6 +532,41 @@ bool UbloxDriver::healthy(uint64_t now_us) const
 
 void UbloxDriver::feed_byte(uint8_t b, uint64_t now_us)
 {
+    stats_.rx_bytes++;
+
+    // Lightweight NMEA checksum check during autobaud: locks immediately onto factory 9600 bps.
+    if (state_ == State::probe_baud) {
+        if (b == '$') {
+            nmea_state_ = 1;
+            nmea_xor_ = 0;
+            nmea_len_ = 0;
+        } else if (nmea_state_ == 1) {
+            if (b == '*') {
+                nmea_state_ = (nmea_len_ >= 5U) ? 2 : 0;
+            } else if (b < 0x20U || b > 0x7EU || nmea_len_ >= 96U) {
+                nmea_state_ = 0;
+            } else {
+                nmea_xor_ ^= b;
+                nmea_len_++;
+            }
+        } else if (nmea_state_ == 2) {
+            const int hi = hex_val(b);
+            if (hi >= 0) {
+                nmea_hi_ = static_cast<uint8_t>(hi);
+                nmea_state_ = 3;
+            } else {
+                nmea_state_ = 0;
+            }
+        } else if (nmea_state_ == 3) {
+            const int lo = hex_val(b);
+            nmea_state_ = 0;
+            if (lo >= 0 && static_cast<uint8_t>((nmea_hi_ << 4) | lo) == nmea_xor_) {
+                stats_.rx_nmea++;
+                baud_detected_ = true;
+            }
+        }
+    }
+
     switch (pstate_) {
     case ParseState::sync1:
         if (b == ubx_sync1) pstate_ = ParseState::sync2;
@@ -575,6 +633,7 @@ void UbloxDriver::feed_byte(uint8_t b, uint64_t now_us)
         if (p_rx_ck_a_ == p_ck_a_ && b == p_ck_b_) {
             stats_.rx_frames++;
             last_rx_us_ = now_us;
+            baud_detected_ = true;
             dispatch_frame(now_us);
         } else {
             stats_.rx_bad_ck++;
@@ -613,7 +672,7 @@ void UbloxDriver::handle_ack(uint8_t id)
 void UbloxDriver::handle_mon_ver()
 {
     if (p_len_ < 40) return;
-    mon_ver_received_ = true;
+    baud_detected_ = true;
     std::memset(stats_.sw_version, 0, sizeof(stats_.sw_version));
     std::memcpy(stats_.sw_version, p_buf_, 30);
     // hwVersion at bytes 30..39 is ASCII e.g. "00070000" for u-blox 7

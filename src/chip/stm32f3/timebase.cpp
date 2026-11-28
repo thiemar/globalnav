@@ -145,17 +145,23 @@ size_t unique_id(uint8_t* out, size_t max)
 
 void watchdog_start(uint32_t timeout_ms)
 {
+    // Freeze IWDG when a debugger halts the core.
+    DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_IWDG_STOP;
+
     // LSI is nominally 40 kHz; prescaler /64 gives 625 Hz (1.6 ms/tick).
     uint32_t rlr = (timeout_ms * 40U) / 64U;
     if (rlr < 1U) rlr = 1U;
     if (rlr > 4095U) rlr = 4095U;
+
+    // RM0365 §24.3.2: start IWDG first (0xCCCC) so hardware enables LSI before syncing PR/RLR.
+    IWDG->KR = 0xCCCCU;  // start (also enables LSI)
     IWDG->KR = 0x5555U;  // enable register write access
     IWDG->PR = 4U;       // /64
     IWDG->RLR = rlr;
-    while (IWDG->SR != 0U) {
+    const uint64_t deadline = time_us() + 20000ULL;
+    while (IWDG->SR != 0U && time_us() < deadline) {
     }
-    IWDG->KR = 0xAAAAU;  // reload
-    IWDG->KR = 0xCCCCU;  // start
+    IWDG->KR = 0xAAAAU;  // reload with new PR/RLR
 }
 
 void watchdog_kick()

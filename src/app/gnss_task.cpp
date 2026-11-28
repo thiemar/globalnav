@@ -81,6 +81,8 @@ void gnss_task()
 
     g_shared.gnss_configured.store(g_ublox.configured(), std::memory_order_relaxed);
     g_shared.gnss_healthy.store(g_ublox.healthy(now), std::memory_order_relaxed);
+    g_shared.gnss_rx_seen.store(g_ublox.stats().rx_bytes > 0U, std::memory_order_relaxed);
+    g_shared.gnss_state.store(static_cast<uint8_t>(g_ublox.state()), std::memory_order_relaxed);
     const uint64_t last_rtcm = g_ublox.last_rtcm_us();
     const bool rtcm_ok = (last_rtcm != 0U) && (now >= last_rtcm) && ((now - last_rtcm) < 10000000ULL);
     g_shared.rtcm_active.store(rtcm_ok, std::memory_order_relaxed);

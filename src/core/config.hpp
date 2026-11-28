@@ -9,7 +9,7 @@
 namespace globalnav {
 
 enum class ParamId : uint8_t {
-    can_node_id = 0,     // 0 = dynamic allocation / mubl handoff, 1..127 = static node ID
+    can_node_id = 0,     // 0 = use µBL bootloader allocation handoff, 1..127 = static node ID
     can_bitrate,         // 0 = mubl handoff or 1 Mbps default; else 125000, 250000, 500000, 1000000
     gnss_rate_hz,        // 1..10 Hz navigation rate (default 5 Hz; 10 Hz supported in GPS+SBAS)
     gnss_dyn_model,      // u-blox dynamic platform model (0..8, default 8 = airborne <4g)

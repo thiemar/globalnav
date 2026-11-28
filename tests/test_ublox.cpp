@@ -53,6 +53,7 @@ public:
     uint32_t neo_baud = 9600;
     bool nak_sbas = false;
     bool drop_acks = false;
+    bool drop_mon_ver = false;
     int cfg_msgs_acked = 0;
     uint16_t meas_rate_ms = 1000;
     uint8_t dyn_model = 0;
@@ -152,6 +153,7 @@ private:
     void handle_cmd()
     {
         if (cls_ == 0x0A && id_ == 0x04 && len_ == 0) {
+            if (drop_mon_ver) return;
             // MON-VER response for NEO-7N
             uint8_t p[40]{};
             std::memcpy(p, "1.00 (59842)", 12);
@@ -291,8 +293,6 @@ void test_autobaud_config_and_navigation()
     // NEO-7N starts at factory 9600 bps with NMEA chatter; target is 115200 bps, 10 Hz.
     uart.neo_baud = 9600;
     uart.nak_sbas = true;  // verify optional NAK does not stall configuration
-    const char* nmea = "$GPRMC,103045.00,A,3352.128,S,15112.558,E,0.0,,281126,,,A*70\r\n";
-    uart.push_rx(reinterpret_cast<const uint8_t*>(nmea), std::strlen(nmea));
 
     UbloxSettings s = UbloxSettings::defaults();
     s.target_baud = 115200;
@@ -304,7 +304,7 @@ void test_autobaud_config_and_navigation()
     drv.init(&uart, &reset_n, s, t);
 
     // Step in 10 ms increments until configured.
-    for (int i = 0; i < 300 && !drv.configured(); i++) {
+    for (int i = 0; i < 400 && !drv.configured(); i++) {
         t += 10000ULL;
         drv.poll(t);
     }
@@ -396,6 +396,38 @@ void test_autobaud_config_and_navigation()
     CHECK(uart.dyn_model == 6);
 }
 
+void test_nmea_baud_lock()
+{
+    MockNeo7Uart uart;
+    MockResetPin reset_n;
+    UbloxDriver drv;
+
+    uart.neo_baud = 9600;
+    uart.drop_mon_ver = true;  // prove NMEA checksum alone locks the baud rate
+    UbloxSettings s = UbloxSettings::defaults();
+    uint64_t t = 0;
+    drv.init(&uart, &reset_n, s, t);
+
+    // Build a valid checksummed NMEA sentence.
+    const char* body = "GPRMC,103045.00,A,3352.128,S,15112.558,E,0.0,,281126,,,A";
+    uint8_t xr = 0;
+    for (const char* p = body; *p; p++) xr ^= static_cast<uint8_t>(*p);
+    char nmea[96];
+    const int nlen = std::snprintf(nmea, sizeof(nmea), "$%s*%02X\r\n", body, xr);
+    bool sent = false;
+    for (int i = 0; i < 400 && !drv.configured(); i++) {
+        t += 10000ULL;
+        if (!sent && uart.host_baud == 9600) {
+            uart.push_rx(reinterpret_cast<const uint8_t*>(nmea), static_cast<size_t>(nlen));
+            sent = true;
+        }
+        drv.poll(t);
+    }
+    CHECK(drv.configured());
+    CHECK(drv.stats().rx_nmea >= 1);
+    CHECK(uart.host_baud == 115200);
+}
+
 void test_reset_recovery_on_unresponsive_receiver()
 {
     MockNeo7Uart uart;
@@ -409,7 +441,7 @@ void test_reset_recovery_on_unresponsive_receiver()
     uint64_t t = 0;
     drv.init(&uart, &reset_n, s, t);
 
-    for (int i = 0; i < 400; i++) {
+    for (int i = 0; i < 600; i++) {
         t += 10000ULL;
         drv.poll(t);
     }
@@ -421,5 +453,6 @@ void test_reset_recovery_on_unresponsive_receiver()
 
 TEST_MAIN({
     test_autobaud_config_and_navigation();
+    test_nmea_baud_lock();
     test_reset_recovery_on_unresponsive_receiver();
 })

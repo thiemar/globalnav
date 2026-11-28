@@ -68,6 +68,10 @@ void Uart::apply_baud(uint32_t baud)
 bool Uart::set_baud(uint32_t baud)
 {
     if (baud < 1200U || baud > 2000000U) return false;
+    // Wait briefly for any queued TX bytes and final stop bit to finish shifting out.
+    uint32_t limit = 400000U;
+    while ((!tx_.empty() || (reg_->ISR & USART_ISR_TC) == 0U) && limit-- > 0U) {
+    }
     baud_ = baud;
     reg_->CR1 &= ~USART_CR1_UE;
     apply_baud(baud);

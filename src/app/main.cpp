@@ -45,9 +45,10 @@ int main()
     s.add({"status", 500, irq::prio_status, sched::Deadline::soft, app::status_task});
     s.start();
 
-    // 2 s independent watchdog kicked at 2 Hz by status_task (priority 10).
-    platform::watchdog_start(2000U);
+    // Start the 1 kHz scheduler tick before arming the 2 s independent watchdog (kicked at 2 Hz
+    // by status_task, priority 10).
     board::start_tick();
+    platform::watchdog_start(2000U);
 
     for (;;) {
         __asm volatile("wfi");

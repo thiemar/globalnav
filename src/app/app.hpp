@@ -29,6 +29,8 @@ struct SharedState {
     // Atomic telemetry snapshots for NodeStatus and status_task
     std::atomic<bool> gnss_configured{false};
     std::atomic<bool> gnss_healthy{false};
+    std::atomic<bool> gnss_rx_seen{false};
+    std::atomic<uint8_t> gnss_state{0};
     std::atomic<uint8_t> sats_used{0};
     std::atomic<uint8_t> fix_status{0};
     std::atomic<bool> rtcm_active{false};

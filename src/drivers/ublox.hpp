@@ -89,8 +89,10 @@ struct UbloxSettings {
 };
 
 struct UbloxStats {
+    uint32_t rx_bytes = 0;
     uint32_t rx_frames = 0;
     uint32_t rx_bad_ck = 0;
+    uint32_t rx_nmea = 0;
     uint32_t rx_nav_pvt = 0;
     uint32_t rx_nav_sol = 0;
     uint32_t rx_nav_dop = 0;
@@ -203,7 +205,14 @@ private:
     bool awaiting_ack_ = false;
     bool ack_received_ = false;
     bool nak_received_ = false;
-    bool mon_ver_received_ = false;
+    bool baud_detected_ = false;
+    bool probe_repolled_ = false;
+
+    // Minimal NMEA sentence checksum detector (used during autobaud at factory 9600 bps)
+    uint8_t nmea_state_ = 0;  // 0=idle, 1=body, 2=hex1, 3=hex2
+    uint8_t nmea_xor_ = 0;
+    uint8_t nmea_hi_ = 0;
+    uint8_t nmea_len_ = 0;
 
     // UBX stream parser
     ParseState pstate_ = ParseState::sync1;

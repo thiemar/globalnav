@@ -6,7 +6,6 @@
 
 #include "arch/cortex_m/fault.hpp"
 #include "board/board.hpp"
-#include "core/crc.hpp"
 #include "core/scheduler.hpp"
 #include "hal/platform.hpp"
 #include "mubl/mubl.hpp"
@@ -65,7 +64,8 @@ void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
         (void)bd.can->init(bitrate);
     }
 
-    // Determine initial node ID: explicit static parameter > µBL handoff > 0 (dynamic allocation).
+    // Node ID comes exclusively from static configuration or µBL's dynamic allocation handoff.
+    // The application never performs dynamic node ID allocation itself.
     uint8_t node_id = static_cast<uint8_t>(cfg.get(ParamId::can_node_id));
     if (node_id == 0U && handoff.valid && handoff.can_node_id > 0U && handoff.can_node_id <= 127U) {
         node_id = handoff.can_node_id;
@@ -82,8 +82,7 @@ void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
     std::memset(id.unique_id, 0, sizeof(id.unique_id));
     (void)platform::unique_id(id.unique_id, sizeof(id.unique_id));
 
-    const uint32_t seed = crc32(id.unique_id, sizeof(id.unique_id));
-    (void)g_node.init(cfg, bd.config_flash, id, node_id, seed, now_us);
+    (void)g_node.init(cfg, bd.config_flash, id, node_id, now_us);
     g_node.set_rtcm_callback(on_rtcm_stream, nullptr);
     g_node.set_config_changed_callback(on_config_changed, nullptr);
 
@@ -135,6 +134,8 @@ void can_task()
     NodeStatusInput st{};
     st.gnss_configured = sh.gnss_configured.load(std::memory_order_relaxed);
     st.gnss_healthy = sh.gnss_healthy.load(std::memory_order_relaxed);
+    st.gnss_rx_seen = sh.gnss_rx_seen.load(std::memory_order_relaxed);
+    st.gnss_state = sh.gnss_state.load(std::memory_order_relaxed);
     st.pps_locked = pps_ok;
     st.rtcm_active = sh.rtcm_active.load(std::memory_order_relaxed);
     st.can_errors = can_err;

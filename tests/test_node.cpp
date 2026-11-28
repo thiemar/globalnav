@@ -48,7 +48,7 @@ private:
 struct PeerHarness {
     alignas(8) uint8_t arena[8192]{};
     dc_node_t node{};
-    dc_subscription_t subs[11]{};
+    dc_subscription_t subs[10]{};
 
     int nodestatus_count = 0;
     struct uavcan_protocol_NodeStatus last_status{};
@@ -80,10 +80,6 @@ struct PeerHarness {
     bool got_update_resp = false;
     struct uavcan_protocol_file_BeginFirmwareUpdateResponse update_resp{};
 
-    // Simple single-client dynamic node ID allocator state
-    uint8_t alloc_uid[16]{};
-    size_t alloc_uid_len = 0;
-    uint8_t alloc_grant_id = 42;
     uint64_t now_us = 0;
 
     static void on_status(dc_node_t*, const dc_transfer_t* t, void* u)
@@ -123,34 +119,6 @@ struct PeerHarness {
         auto* self = static_cast<PeerHarness*>(u);
         if (dc_decode_uavcan_protocol_GlobalTimeSync(t->payload, t->length, &self->last_timesync, true) >= 0) {
             self->timesync_count++;
-        }
-    }
-
-    static void on_alloc(dc_node_t* n, const dc_transfer_t* t, void* u)
-    {
-        auto* self = static_cast<PeerHarness*>(u);
-        struct uavcan_protocol_dynamic_node_id_Allocation req{};
-        if (dc_decode_uavcan_protocol_dynamic_node_id_Allocation(t->payload, t->length, &req, true) < 0) {
-            return;
-        }
-        if (req.first_part_of_unique_id) {
-            self->alloc_uid_len = 0;
-        }
-        for (size_t i = 0; i < req.unique_id.len && self->alloc_uid_len < 16; i++) {
-            self->alloc_uid[self->alloc_uid_len++] = req.unique_id.data[i];
-        }
-        struct uavcan_protocol_dynamic_node_id_Allocation resp{};
-        resp.first_part_of_unique_id = false;
-        resp.unique_id.len = static_cast<uint8_t>(self->alloc_uid_len);
-        std::memcpy(resp.unique_id.data, self->alloc_uid, self->alloc_uid_len);
-        resp.node_id = (self->alloc_uid_len == 16) ? self->alloc_grant_id : 0;
-
-        uint8_t buf[UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_MAX_SIZE];
-        const int32_t len = dc_encode_uavcan_protocol_dynamic_node_id_Allocation(&resp, buf, true);
-        if (len >= 0) {
-            (void)dc_publish(n, UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_ID,
-                             UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_CRC_SEED, 28,
-                             buf, static_cast<uint16_t>(len), self->now_us);
         }
     }
 
@@ -201,7 +169,7 @@ struct PeerHarness {
 
     bool init(uint8_t id)
     {
-        const dc_subscription_t s[11] = {
+        const dc_subscription_t s[10] = {
             {DC_TRANSFER_MESSAGE, UAVCAN_PROTOCOL_NODESTATUS_ID, UAVCAN_PROTOCOL_NODESTATUS_CRC_SEED,
              UAVCAN_PROTOCOL_NODESTATUS_MAX_SIZE, 2, on_status, this},
             {DC_TRANSFER_MESSAGE, UAVCAN_EQUIPMENT_GNSS_FIX2_ID, UAVCAN_EQUIPMENT_GNSS_FIX2_CRC_SEED,
@@ -212,9 +180,6 @@ struct PeerHarness {
              UAVCAN_EQUIPMENT_GNSS_AUXILIARY_MAX_SIZE, 2, on_aux, this},
             {DC_TRANSFER_MESSAGE, UAVCAN_PROTOCOL_GLOBALTIMESYNC_ID, UAVCAN_PROTOCOL_GLOBALTIMESYNC_CRC_SEED,
              UAVCAN_PROTOCOL_GLOBALTIMESYNC_MAX_SIZE, 2, on_timesync, this},
-            {DC_TRANSFER_MESSAGE, UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_ID,
-             UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_CRC_SEED,
-             UAVCAN_PROTOCOL_DYNAMIC_NODE_ID_ALLOCATION_MAX_SIZE, 2, on_alloc, this},
             {DC_TRANSFER_RESPONSE, UAVCAN_PROTOCOL_GETNODEINFO_RESPONSE_ID,
              UAVCAN_PROTOCOL_GETNODEINFO_RESPONSE_CRC_SEED, UAVCAN_PROTOCOL_GETNODEINFO_RESPONSE_MAX_SIZE,
              1, nullptr, nullptr},
@@ -240,7 +205,7 @@ struct PeerHarness {
         cfg.tid_slots = 12;
         cfg.pending_requests = 6;
         cfg.subscriptions = subs;
-        cfg.subscription_count = 11;
+        cfg.subscription_count = 10;
         return dc_node_init(&node, &cfg, arena, sizeof(arena)) == 0;
     }
 
@@ -284,7 +249,22 @@ void test_virtual_bus_end_to_end()
     for (uint8_t i = 0; i < 16; i++) id.unique_id[i] = static_cast<uint8_t>(0xA0U + i);
 
     uint64_t t = 100000ULL;
-    CHECK(dut.init(cfg, &flash, id, 0 /* dynamic allocation */, 0xDEADBEEFU, t));
+    // 1. Verify anonymous node (node_id == 0) never performs app-side dynamic allocation or emits frames.
+    {
+        GnssNode anon;
+        CHECK(anon.init(cfg, &flash, id, 0, t));
+        NodeStatusInput st0{};
+        for (int i = 0; i < 300; i++) {
+            t += 10000ULL;
+            anon.tick(st0, t);
+            CHECK(anon.peek_tx(t) == nullptr);
+        }
+        CHECK(anon.node_id() == 0);
+    }
+
+    // Node ID handed off from µBL (or static can_node_id param).
+    CHECK(dut.init(cfg, &flash, id, 42, t));
+    CHECK(dut.node_id() == 42);
 
     std::vector<uint8_t> rtcm_rx;
     int cfg_change_count = 0;
@@ -300,14 +280,10 @@ void test_virtual_bus_end_to_end()
     NodeStatusInput st{};
     st.gnss_configured = false;
     st.gnss_healthy = false;
-
-    // 1. Dynamic node ID allocation over virtual bus.
-    for (int i = 0; i < 400 && dut.node_id() == 0; i++) {
-        t += 10000ULL;
-        dut.tick(st, t);
-        peer.exchange(dut, t);
-    }
-    CHECK(dut.node_id() == 42);
+    dut.tick(st, t);
+    peer.exchange(dut, t);
+    CHECK(peer.nodestatus_count >= 1);
+    CHECK(peer.last_status.mode == UAVCAN_PROTOCOL_NODESTATUS_MODE_INITIALIZATION);
 
     // 2. Verify NodeStatus transitions from INITIALIZATION/WARNING to OPERATIONAL/OK.
     st.gnss_configured = true;

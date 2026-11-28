@@ -16,7 +16,7 @@ dsdl=${2:-$dc/conformance/build/upstream/DSDL}
 # -ffunction-sections / --gc-sections), and the host tests use the other direction to act as
 # peer nodes on the bus.
 PYTHONPATH="$dc/python" python3 -m sfwa_dronecan generate -o "$here/src/dronecan" \
-    --frame classic --no-reflective --services node,allocation \
+    --frame classic --no-reflective --services node \
     -t uavcan.equipment.gnss.Fix2=both \
     -t uavcan.equipment.gnss.Fix=both \
     -t uavcan.equipment.gnss.Auxiliary=both \

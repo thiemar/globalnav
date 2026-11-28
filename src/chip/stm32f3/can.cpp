@@ -184,10 +184,14 @@ void BxCan::on_rx_irq(uint8_t fifo)
         const uint32_t lo = CAN->sFIFOMailBox[fifo].RDLR;
         const uint32_t hi = CAN->sFIFOMailBox[fifo].RDHR;
         rfr = rfom_bit;
+        while ((rfr & rfom_bit) != 0U) {
+            // Wait for hardware to release the FIFO output mailbox before re-checking FMP.
+        }
 
         if ((rir & CAN_RI0R_IDE) != 0U && (rir & CAN_RI0R_RTR) == 0U) {
             hal::CanFrame f{};
-            f.id = (rir & CAN_RI0R_EXID_Msk) >> CAN_RI0R_EXID_Pos;
+            // Extended 29-bit ID spans STID[31:21] | EXID[20:3] in RIR (RM0365 §32.9.4).
+            f.id = rir >> CAN_RI0R_EXID_Pos;
             const uint8_t dlc = static_cast<uint8_t>(rdtr & CAN_RDT0R_DLC_Msk);
             f.len = dlc > 8U ? 8U : dlc;
             f.ts_us = now;

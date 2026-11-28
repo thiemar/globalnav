@@ -38,9 +38,16 @@ void copy_bytes(uint8_t* dst, uint8_t& out_len, size_t max_len, const char* src)
 
 uint16_t encode_vendor_status(const NodeStatusInput& s, bool timesync_synced)
 {
-    uint16_t code = static_cast<uint16_t>(s.sats_used & 0x3FU);
-    code |= static_cast<uint16_t>((static_cast<uint8_t>(s.fix_status) & 0x03U) << 6);
-    if (s.gnss_configured) code |= static_cast<uint16_t>(1U << 8);
+    uint16_t code = 0;
+    if (s.gnss_configured) {
+        code = static_cast<uint16_t>(s.sats_used & 0x3FU);
+        code |= static_cast<uint16_t>((static_cast<uint8_t>(s.fix_status) & 0x03U) << 6);
+        code |= static_cast<uint16_t>(1U << 8);
+    } else {
+        // While initializing/probing, expose driver state (bits 0..3) and UART RX activity (bit 4).
+        code = static_cast<uint16_t>(s.gnss_state & 0x0FU);
+        if (s.gnss_rx_seen) code |= static_cast<uint16_t>(1U << 4);
+    }
     if (s.pps_locked)      code |= static_cast<uint16_t>(1U << 9);
     if (timesync_synced)   code |= static_cast<uint16_t>(1U << 10);
     if (s.rtcm_active)     code |= static_cast<uint16_t>(1U << 11);
@@ -51,25 +58,11 @@ uint16_t encode_vendor_status(const NodeStatusInput& s, bool timesync_synced)
 
 }  // namespace
 
-uint32_t GnssNode::next_random_(void* user)
-{
-    auto* self = static_cast<GnssNode*>(user);
-    // xorshift32
-    uint32_t x = self->rng_state_;
-    if (x == 0) x = 0xA5A55A5AU;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    self->rng_state_ = x;
-    return x;
-}
-
 bool GnssNode::init(Config& config, hal::FlashStorage* flash, const NodeIdentity& identity,
-                    uint8_t initial_node_id, uint32_t random_seed, uint64_t now_us)
+                    uint8_t initial_node_id, uint64_t now_us)
 {
     config_ = &config;
     flash_ = flash;
-    rng_state_ = (random_seed != 0) ? random_seed : 0x6D2B79F5U;
     now_us_ = now_us;
     restart_ = RestartAction::none;
     update_req_ = FirmwareUpdateRequest{};
@@ -93,11 +86,8 @@ bool GnssNode::init(Config& config, hal::FlashStorage* flash, const NodeIdentity
                sizeof(services_.info.name.data), identity.name);
 
     services_.status_period_ms = 1000;
-    services_.preferred_node_id = 0;
-    services_.random = next_random_;
-    services_.random_user = this;
 
-    const dc_subscription_t sub_list[8] = {
+    const dc_subscription_t sub_list[7] = {
         DC_SERVICES_SUBSCRIPTIONS(&services_),
         {DC_TRANSFER_MESSAGE, UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_ID,
          UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_CRC_SEED, UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_MAX_SIZE,

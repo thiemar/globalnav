@@ -42,6 +42,8 @@ struct NodeStatusInput {
     bool rtcm_active = false;
     bool can_errors = false;
     bool prev_fault = false;
+    bool gnss_rx_seen = false;
+    uint8_t gnss_state = 0;
     uint8_t sats_used = 0;
     drivers::GnssFixStatus fix_status = drivers::GnssFixStatus::no_fix;
 };
@@ -55,7 +57,7 @@ public:
     static constexpr size_t arena_size = 3584;
 
     bool init(Config& config, hal::FlashStorage* flash, const NodeIdentity& identity,
-              uint8_t initial_node_id, uint32_t random_seed, uint64_t now_us);
+              uint8_t initial_node_id, uint64_t now_us);
 
     void set_rtcm_callback(RtcmCallback cb, void* user)
     {
@@ -84,8 +86,7 @@ public:
     // Notify that a tracked GlobalTimeSync frame finished transmitting on the bus.
     void on_timesync_tx_complete(uint64_t tx_mono_us);
 
-    // Periodic tick: runs sfwa/dronecan timers, NodeStatus, dynamic node ID allocation,
-    // and GlobalTimeSync master broadcasts.
+    // Periodic tick: runs sfwa/dronecan timers, NodeStatus, and GlobalTimeSync master broadcasts.
     void tick(const NodeStatusInput& status, uint64_t now_us);
 
     // Publish GNSS updates produced by the u-blox driver.
@@ -104,7 +105,6 @@ public:
     uint16_t vendor_status() const { return services_.info.status.vendor_specific_status_code; }
 
 private:
-    static uint32_t next_random_(void* user);
     static void on_rtcm_(dc_node_t* node, const dc_transfer_t* t, void* user);
     static void on_timesync_(dc_node_t* node, const dc_transfer_t* t, void* user);
     static void on_param_getset_(dc_node_t* node, const dc_transfer_t* t, void* user);
@@ -118,7 +118,7 @@ private:
     alignas(8) uint8_t arena_[arena_size]{};
     dc_node_t node_{};
     dc_services_t services_{};
-    dc_subscription_t subs_[8]{};
+    dc_subscription_t subs_[7]{};
     TimeSyncClock clock_{};
 
     Config* config_ = nullptr;
@@ -128,7 +128,6 @@ private:
     ConfigChangedCallback cfg_cb_ = nullptr;
     void* cfg_user_ = nullptr;
 
-    uint32_t rng_state_ = 0;
     uint64_t now_us_ = 0;
     uint64_t last_rx_mono_us_ = 0;
     RestartAction restart_ = RestartAction::none;

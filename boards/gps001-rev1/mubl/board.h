@@ -30,6 +30,9 @@
 
 #define MUBL_DRONECAN 1
 #define MUBL_LINK_PRIORITY MUBL_LINK_DRONECAN
+/* Hold boot until µBL completes CAN autobaud and dynamic node ID allocation, then wait
+ * MUBL_BOOT_DELAY_MS before launching the app (guarantees a race-free update window). */
+#define MUBL_DC_WAIT_ALLOC 1
 /* Stay in the bootloader after three boots the application did not confirm (crash loops). */
 #define MUBL_MAX_BOOT_ATTEMPTS 3
 
