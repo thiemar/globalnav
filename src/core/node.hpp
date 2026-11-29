@@ -9,7 +9,7 @@
 #include "core/gnss_time.hpp"
 #include "dronecan.h"
 #include "drivers/ublox.hpp"
-#include "hal/interfaces.hpp"
+#include "mucore/hal/interfaces.hpp"
 
 namespace globalnav {
 
@@ -56,7 +56,7 @@ public:
     static constexpr size_t tx_capacity = 48;
     static constexpr size_t arena_size = 3584;
 
-    bool init(Config& config, hal::FlashStorage* flash, const NodeIdentity& identity,
+    bool init(Config& config, mucore::hal::FlashStorage* flash, const NodeIdentity& identity,
               uint8_t initial_node_id, uint64_t now_us);
 
     void set_rtcm_callback(RtcmCallback cb, void* user)
@@ -122,7 +122,7 @@ private:
     TimeSyncClock clock_{};
 
     Config* config_ = nullptr;
-    hal::FlashStorage* flash_ = nullptr;
+    mucore::hal::FlashStorage* flash_ = nullptr;
     RtcmCallback rtcm_cb_ = nullptr;
     void* rtcm_user_ = nullptr;
     ConfigChangedCallback cfg_cb_ = nullptr;

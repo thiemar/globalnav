@@ -35,7 +35,7 @@ uint32_t get_u32(const uint8_t* p)
            (static_cast<uint32_t>(p[3]) << 24);
 }
 
-class MockResetPin : public hal::GpioOut {
+class MockResetPin : public mucore::hal::GpioOut {
 public:
     void write(bool high) override
     {
@@ -47,7 +47,7 @@ public:
 };
 
 // Behavioral simulator of a u-blox NEO-7N receiver connected over UART.
-class MockNeo7Uart : public hal::UartPort {
+class MockNeo7Uart : public mucore::hal::UartPort {
 public:
     uint32_t host_baud = 9600;
     uint32_t neo_baud = 9600;

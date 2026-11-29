@@ -3,15 +3,15 @@
 
 #include "check.hpp"
 #include "core/config.hpp"
-#include "core/crc.hpp"
-#include "core/scheduler.hpp"
-#include "core/spsc_ring.hpp"
+#include "mucore/core/crc.hpp"
+#include "mucore/core/scheduler.hpp"
+#include "mucore/core/spsc_ring.hpp"
 
 using namespace globalnav;
 
 namespace {
 
-class MemoryFlash : public hal::FlashStorage {
+class MemoryFlash : public mucore::hal::FlashStorage {
 public:
     static constexpr size_t kPageSize = 2048;
     static constexpr size_t kPages = 2;
@@ -60,13 +60,13 @@ private:
 void test_crc32()
 {
     const auto* msg = reinterpret_cast<const uint8_t*>("123456789");
-    CHECK(crc32(msg, 9) == 0xCBF43926U);
-    CHECK(crc32(nullptr, 0) == 0x00000000U);
+    CHECK(mucore::crc32(msg, 9) == 0xCBF43926U);
+    CHECK(mucore::crc32(nullptr, 0) == 0x00000000U);
 }
 
 void test_rings()
 {
-    SpscRing<uint32_t, 4> ring;
+    mucore::SpscRing<uint32_t, 4> ring;
     CHECK(ring.empty());
     CHECK(ring.capacity() == 3);
     CHECK(ring.push(10));
@@ -83,7 +83,7 @@ void test_rings()
     CHECK(ring.pop(v) && v == 40);
     CHECK(ring.empty());
 
-    ByteRing<8> bytes;
+    mucore::ByteRing<8> bytes;
     const uint8_t in[5] = {1, 2, 3, 4, 5};
     CHECK(bytes.write(in, 5) == 5);
     CHECK(bytes.size() == 5);
@@ -159,11 +159,11 @@ int g_slow_runs = 0;
 void test_scheduler()
 {
     g_tick_runs = g_fast_runs = g_slow_runs = 0;
-    auto& s = sched::scheduler();
+    auto& s = mucore::sched::scheduler();
     s.reset();
-    CHECK(s.add({"tick", 1, 2, sched::Deadline::hard, []() { g_tick_runs++; }}));
-    CHECK(s.add({"fast", 5, 5, sched::Deadline::hard, []() { g_fast_runs++; }}));
-    CHECK(s.add({"slow", 10, 7, sched::Deadline::soft, []() { g_slow_runs++; }}));
+    CHECK(s.add({"tick", 1, 2, mucore::sched::Deadline::hard, []() { g_tick_runs++; }}));
+    CHECK(s.add({"fast", 5, 5, mucore::sched::Deadline::hard, []() { g_fast_runs++; }}));
+    CHECK(s.add({"slow", 10, 7, mucore::sched::Deadline::soft, []() { g_slow_runs++; }}));
     s.start();
 
     for (int i = 0; i < 20; i++) {

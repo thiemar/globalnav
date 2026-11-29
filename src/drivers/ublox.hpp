@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "hal/interfaces.hpp"
+#include "mucore/hal/interfaces.hpp"
 
 namespace globalnav::drivers {
 
@@ -125,7 +125,7 @@ public:
         running,
     };
 
-    void init(hal::UartPort* uart, hal::GpioOut* reset_n, const UbloxSettings& settings,
+    void init(mucore::hal::UartPort* uart, mucore::hal::GpioOut* reset_n, const UbloxSettings& settings,
               uint64_t now_us);
 
     // Apply updated runtime settings (re-runs config steps if already running).
@@ -189,8 +189,8 @@ private:
     void send_current_step(uint64_t now_us);
     void start_hw_reset(uint64_t now_us);
 
-    hal::UartPort* uart_ = nullptr;
-    hal::GpioOut* reset_n_ = nullptr;
+    mucore::hal::UartPort* uart_ = nullptr;
+    mucore::hal::GpioOut* reset_n_ = nullptr;
     UbloxSettings settings_{};
     UbloxStats stats_{};
 

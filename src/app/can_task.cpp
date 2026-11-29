@@ -4,11 +4,11 @@
 
 #include <cstring>
 
-#include "arch/cortex_m/fault.hpp"
 #include "board/board.hpp"
-#include "core/scheduler.hpp"
-#include "hal/platform.hpp"
-#include "mubl/mubl.hpp"
+#include "mucore/arch/cortex_m/fault.hpp"
+#include "mucore/core/scheduler.hpp"
+#include "mucore/hal/platform.hpp"
+#include "mucore/mubl/mubl.hpp"
 
 namespace globalnav::app {
 
@@ -16,6 +16,7 @@ namespace {
 
 GnssNode g_node;
 Config* g_config = nullptr;
+mucore::hal::CanErrorTracker g_can_errors;
 uint64_t g_restart_deadline_us = 0;
 
 void on_rtcm_stream(const uint8_t* data, size_t len, uint8_t, void*)
@@ -30,10 +31,28 @@ void on_config_changed(const Config& cfg, void*)
 
 void on_can_rx_wakeup()
 {
-    sched::scheduler().wake(can_group);
+    mucore::sched::scheduler().wake(can_group);
 }
 
-void pump_tx(hal::CanBus& can, uint64_t now_us)
+void install_can_filters(mucore::hal::CanBus& can, uint8_t node_id)
+{
+    if (node_id >= 1U && node_id <= 127U) {
+        const mucore::hal::CanFilter filters[] = {
+            mucore::hal::CanFilter::dronecan_service_request(node_id, 1U),
+            mucore::hal::CanFilter::dronecan_message(UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_ID, 0U),
+            mucore::hal::CanFilter::dronecan_message(UAVCAN_PROTOCOL_GLOBALTIMESYNC_ID, 0U),
+        };
+        (void)can.set_filters(filters, sizeof(filters) / sizeof(filters[0]));
+    } else {
+        const mucore::hal::CanFilter filters[] = {
+            mucore::hal::CanFilter::dronecan_message(UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_ID, 0U),
+            mucore::hal::CanFilter::dronecan_message(UAVCAN_PROTOCOL_GLOBALTIMESYNC_ID, 0U),
+        };
+        (void)can.set_filters(filters, sizeof(filters) / sizeof(filters[0]));
+    }
+}
+
+void pump_tx(mucore::hal::CanBus& can, uint64_t now_us)
 {
     while (const dc_frame_t* f = g_node.peek_tx(now_us)) {
         const bool track = GnssNode::is_timesync_frame(*f);
@@ -46,9 +65,10 @@ void pump_tx(hal::CanBus& can, uint64_t now_us)
 
 }  // namespace
 
-void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
+void can_init(Config& cfg, const mucore::mubl::HandoffInfo& handoff, uint64_t now_us)
 {
     g_config = &cfg;
+    g_restart_deadline_us = 0;
     const auto& bd = board::describe();
 
     // Determine CAN bitrate: explicit parameter > µBL handoff > 1 Mbps default.
@@ -60,10 +80,6 @@ void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
         bitrate = 1000000U;
     }
 
-    if (bd.can != nullptr) {
-        (void)bd.can->init(bitrate);
-    }
-
     // Node ID comes exclusively from static configuration or µBL's dynamic allocation handoff.
     // The application never performs dynamic node ID allocation itself.
     uint8_t node_id = static_cast<uint8_t>(cfg.get(ParamId::can_node_id));
@@ -71,16 +87,22 @@ void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
         node_id = handoff.can_node_id;
     }
 
+    if (bd.can != nullptr) {
+        (void)bd.can->init(bitrate, false);
+        install_can_filters(*bd.can, node_id);
+        g_can_errors.reset(bd.can->rx_dropped());
+    }
+
     NodeIdentity id{};
-    id.name = mubl::board_name();
-    id.hw_version_major = mubl::hw_version_major();
-    id.hw_version_minor = mubl::hw_version_minor();
-    id.sw_version_major = mubl::sw_version_major();
-    id.sw_version_minor = mubl::sw_version_minor();
-    id.vcs_commit = mubl::git_hash();
-    id.image_crc = mubl::image_crc();
+    id.name = mucore::mubl::board_name();
+    id.hw_version_major = mucore::mubl::hw_version_major();
+    id.hw_version_minor = mucore::mubl::hw_version_minor();
+    id.sw_version_major = mucore::mubl::sw_version_major();
+    id.sw_version_minor = mucore::mubl::sw_version_minor();
+    id.vcs_commit = mucore::mubl::git_hash();
+    id.image_crc = mucore::mubl::image_crc();
     std::memset(id.unique_id, 0, sizeof(id.unique_id));
-    (void)platform::unique_id(id.unique_id, sizeof(id.unique_id));
+    (void)mucore::platform::unique_id(id.unique_id, sizeof(id.unique_id));
 
     (void)g_node.init(cfg, bd.config_flash, id, node_id, now_us);
     g_node.set_rtcm_callback(on_rtcm_stream, nullptr);
@@ -91,7 +113,7 @@ void can_init(Config& cfg, const mubl::HandoffInfo& handoff, uint64_t now_us)
 
 void can_task()
 {
-    const uint64_t now = platform::time_us();
+    const uint64_t now = mucore::platform::time_us();
     const auto& bd = board::describe();
     if (bd.can == nullptr) return;
     auto& can = *bd.can;
@@ -104,7 +126,7 @@ void can_task()
     }
 
     // Drain received CAN frames into sfwa/dronecan.
-    hal::CanFrame frame{};
+    mucore::hal::CanFrame frame{};
     while (can.receive(frame)) {
         g_node.receive(frame.id, frame.data, frame.len, frame.ts_us);
     }
@@ -126,7 +148,7 @@ void can_task()
         g_node.publish_auxiliary(aux, now);
     }
 
-    const bool can_err = can.error_warning() || can.rx_dropped() > 0U;
+    const bool can_err = g_can_errors.poll(can, now);
     const bool pps_ok = g_node.clock().pps_locked(now);
     sh.can_errors.store(can_err, std::memory_order_relaxed);
     sh.pps_locked.store(pps_ok, std::memory_order_relaxed);
@@ -139,7 +161,7 @@ void can_task()
     st.pps_locked = pps_ok;
     st.rtcm_active = sh.rtcm_active.load(std::memory_order_relaxed);
     st.can_errors = can_err;
-    st.prev_fault = (fault::last() != nullptr);
+    st.prev_fault = (mucore::fault::last() != nullptr);
     st.sats_used = sh.sats_used.load(std::memory_order_relaxed);
     st.fix_status = static_cast<drivers::GnssFixStatus>(sh.fix_status.load(std::memory_order_relaxed));
 
@@ -155,10 +177,10 @@ void can_task()
         if ((g_node.tx_empty() && can.tx_idle()) || now >= g_restart_deadline_us) {
             if (action == RestartAction::firmware_update) {
                 const auto& req = g_node.update_request();
-                mubl::request_firmware_update(g_node.node_id(), can.bitrate(),
-                                              req.server_node_id, req.path);
+                mucore::mubl::request_firmware_update(g_node.node_id(), can.bitrate(),
+                                                      req.server_node_id, req.path);
             }
-            platform::reset();
+            mucore::platform::reset();
         }
     }
 }

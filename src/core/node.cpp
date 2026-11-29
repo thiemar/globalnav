@@ -58,7 +58,7 @@ uint16_t encode_vendor_status(const NodeStatusInput& s, bool timesync_synced)
 
 }  // namespace
 
-bool GnssNode::init(Config& config, hal::FlashStorage* flash, const NodeIdentity& identity,
+bool GnssNode::init(Config& config, mucore::hal::FlashStorage* flash, const NodeIdentity& identity,
                     uint8_t initial_node_id, uint64_t now_us)
 {
     config_ = &config;

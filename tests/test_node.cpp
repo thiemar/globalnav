@@ -10,7 +10,7 @@ using namespace globalnav;
 
 namespace {
 
-class MockFlash : public hal::FlashStorage {
+class MockFlash : public mucore::hal::FlashStorage {
 public:
     static constexpr size_t kPageSize = 2048;
     static constexpr size_t kPages = 2;

@@ -15,7 +15,7 @@
       "name": "gps001-rev1",
       "displayName": "Thiemar GPS001 rev 1 (STM32F302K8, u-blox NEO-7N, µBL)",
       "generator": "Unix Makefiles",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/third_party/mucore/cmake/arm-none-eabi.cmake",
       "binaryDir": "${sourceDir}/build/gps001-rev1",
       "cacheVariables": {
         "GLOBALNAV_BOARD": "gps001-rev1",

@@ -12,7 +12,6 @@ set(GLOBALNAV_BOARD host CACHE STRING "Target board: host, or a directory under 
 set(GLOBALNAV_BOOTLOADER mubl CACHE STRING "Bootloader layout: mubl (default) or none (flash at 0x08000000 over SWD)")
 set_property(CACHE GLOBALNAV_BOOTLOADER PROPERTY STRINGS mubl none)
 set(GLOBALNAV_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
-set(GLOBALNAV_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
 if(NOT GLOBALNAV_BOOTLOADER STREQUAL "mubl" AND NOT GLOBALNAV_BOOTLOADER STREQUAL "none")
     message(FATAL_ERROR "GLOBALNAV_BOOTLOADER must be mubl or none (got '${GLOBALNAV_BOOTLOADER}')")
@@ -24,8 +23,7 @@ if(NOT EXISTS "${GLOBALNAV_BOARD_DIR}/board.cmake")
 endif()
 include("${GLOBALNAV_BOARD_DIR}/board.cmake")
 
-set(GLOBALNAV_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Wdouble-promotion)
-set(GLOBALNAV_HOST_SANITIZERS -fsanitize=address,undefined -fno-omit-frame-pointer)
+add_subdirectory(third_party/mucore)
 
 # Short git hash stamped into the µBL application descriptor and GetNodeInfo.
 execute_process(COMMAND git rev-parse --short=8 HEAD
@@ -44,19 +42,44 @@ target_include_directories(globalnav_dronecan SYSTEM PUBLIC src/dronecan)
 # Portable core and u-blox driver: built identically for host tests and every MCU target.
 add_library(globalnav_core STATIC
     src/core/config.cpp
-    src/core/crc.cpp
     src/core/gnss_time.cpp
     src/core/node.cpp
-    src/core/scheduler.cpp
     src/drivers/ublox.cpp
 )
 target_include_directories(globalnav_core PUBLIC src)
-target_link_libraries(globalnav_core PUBLIC globalnav_dronecan)
-target_compile_options(globalnav_core PRIVATE ${GLOBALNAV_WARNINGS})
+target_link_libraries(globalnav_core PUBLIC mucore::core globalnav_dronecan)
+target_compile_options(globalnav_core PRIVATE ${MUCORE_WARNINGS})
 
 if(GLOBALNAV_CHIP STREQUAL "host")
     enable_testing()
     add_subdirectory(tests)
 else()
-    include("${GLOBALNAV_ROOT}/cmake/firmware.cmake")
+    mucore_add_firmware(
+        TARGET globalnav
+        OUTPUT_NAME "${GLOBALNAV_BOARD}-app"
+        BOARD "${GLOBALNAV_BOARD}"
+        BOARD_DIR "${GLOBALNAV_BOARD_DIR}"
+        BOOTLOADER "${GLOBALNAV_BOOTLOADER}"
+        BOOTLOADER_NAME "${GLOBALNAV_BOARD}-bootloader"
+        BOOTLOADER_MAX_SIZE "${GLOBALNAV_BOOTLOADER_MAX_SIZE}"
+        CHIP "${GLOBALNAV_CHIP}"
+        DEVICE "${GLOBALNAV_DEVICE}"
+        VERSION_MAJOR ${PROJECT_VERSION_MAJOR}
+        VERSION_MINOR ${PROJECT_VERSION_MINOR}
+        GIT_SHORT "${GLOBALNAV_GIT_SHORT}"
+        FLASH_SIZE_NO_BL "${GLOBALNAV_FLASH_SIZE_NO_BL}"
+        CONFIG_ORIGIN "${GLOBALNAV_CONFIG_ORIGIN}"
+        CONFIG_SIZE "${GLOBALNAV_CONFIG_SIZE}"
+        RAM_SIZE "${GLOBALNAV_RAM_SIZE}"
+        DRONECAN_IMAGE
+        COMBINED_IMAGE
+        SOURCES
+            "${GLOBALNAV_BOARD_DIR}/board.cpp"
+            src/app/can_task.cpp
+            src/app/gnss_task.cpp
+            src/app/main.cpp
+            src/app/status_task.cpp
+        LIBRARIES globalnav_core globalnav_dronecan
+        INCLUDE_DIRS "${GLOBALNAV_ROOT}/src"
+    )
 endif()

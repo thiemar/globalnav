@@ -3,8 +3,8 @@
 #include "app/app.hpp"
 
 #include "board/board.hpp"
-#include "core/scheduler.hpp"
-#include "hal/platform.hpp"
+#include "mucore/core/scheduler.hpp"
+#include "mucore/hal/platform.hpp"
 
 namespace globalnav::app {
 
@@ -36,7 +36,7 @@ void gnss_init(const Config& cfg, uint64_t now_us)
 
 void gnss_task()
 {
-    const uint64_t now = platform::time_us();
+    const uint64_t now = mucore::platform::time_us();
     const auto& bd = board::describe();
     bool wake_can = false;
 
@@ -88,7 +88,7 @@ void gnss_task()
     g_shared.rtcm_active.store(rtcm_ok, std::memory_order_relaxed);
 
     if (wake_can) {
-        sched::scheduler().wake(can_group);
+        mucore::sched::scheduler().wake(can_group);
     }
 }
 

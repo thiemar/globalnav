@@ -119,7 +119,7 @@ size_t UbloxDriver::encode_ubx(uint8_t cls, uint8_t id, const uint8_t* payload, 
     return total;
 }
 
-void UbloxDriver::init(hal::UartPort* uart, hal::GpioOut* reset_n, const UbloxSettings& settings,
+void UbloxDriver::init(mucore::hal::UartPort* uart, mucore::hal::GpioOut* reset_n, const UbloxSettings& settings,
                        uint64_t now_us)
 {
     uart_ = uart;

@@ -3,8 +3,8 @@
 #include "app/app.hpp"
 
 #include "board/board.hpp"
-#include "hal/platform.hpp"
-#include "mubl/mubl.hpp"
+#include "mucore/hal/platform.hpp"
+#include "mucore/mubl/mubl.hpp"
 
 namespace globalnav::app {
 
@@ -23,11 +23,11 @@ void status_init(uint64_t now_us)
 
 void status_task()
 {
-    platform::watchdog_kick();
+    mucore::platform::watchdog_kick();
 
-    const uint64_t now = platform::time_us();
+    const uint64_t now = mucore::platform::time_us();
     if (!g_boot_confirmed && (now - g_boot_us) >= 2000000ULL) {
-        mubl::confirm();
+        mucore::mubl::confirm();
         g_boot_confirmed = true;
     }
 

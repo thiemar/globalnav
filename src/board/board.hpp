@@ -3,17 +3,17 @@
 
 #include <cstdint>
 
-#include "hal/interfaces.hpp"
+#include "mucore/hal/interfaces.hpp"
 
 namespace globalnav::board {
 
 struct Description {
     const char* name = "";
-    hal::UartPort* gnss_uart = nullptr;
-    hal::GpioOut* gnss_reset_n = nullptr;
-    hal::PpsCapture* gnss_pps = nullptr;
-    hal::CanBus* can = nullptr;
-    hal::FlashStorage* config_flash = nullptr;
+    mucore::hal::UartPort* gnss_uart = nullptr;
+    mucore::hal::GpioOut* gnss_reset_n = nullptr;
+    mucore::hal::PpsCapture* gnss_pps = nullptr;
+    mucore::hal::CanBus* can = nullptr;
+    mucore::hal::FlashStorage* config_flash = nullptr;
 };
 
 void init();
