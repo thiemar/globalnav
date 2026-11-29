@@ -48,7 +48,8 @@ add_library(globalnav_core STATIC
 )
 target_include_directories(globalnav_core PUBLIC src)
 target_link_libraries(globalnav_core PUBLIC mucore::core globalnav_dronecan)
-target_compile_options(globalnav_core PRIVATE ${MUCORE_WARNINGS})
+target_compile_options(globalnav_core PRIVATE ${MUCORE_WARNINGS}
+                       $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 
 if(GLOBALNAV_CHIP STREQUAL "host")
     enable_testing()
