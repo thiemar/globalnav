@@ -50,34 +50,34 @@ struct PeerHarness {
   dc_subscription_t subs[10]{};
 
   int nodestatus_count = 0;
-  struct uavcan_protocol_NodeStatus last_status{};
+  uavcan_protocol_NodeStatus last_status{};
 
   int fix2_count = 0;
-  struct uavcan_equipment_gnss_Fix2 last_fix2{};
+  uavcan_equipment_gnss_Fix2 last_fix2{};
 
   int fix_legacy_count = 0;
-  struct uavcan_equipment_gnss_Fix last_fix_legacy{};
+  uavcan_equipment_gnss_Fix last_fix_legacy{};
 
   int aux_count = 0;
-  struct uavcan_equipment_gnss_Auxiliary last_aux{};
+  uavcan_equipment_gnss_Auxiliary last_aux{};
 
   int timesync_count = 0;
-  struct uavcan_protocol_GlobalTimeSync last_timesync{};
+  uavcan_protocol_GlobalTimeSync last_timesync{};
 
   bool got_node_info = false;
-  struct uavcan_protocol_GetNodeInfoResponse node_info{};
+  uavcan_protocol_GetNodeInfoResponse node_info{};
 
   bool got_param_resp = false;
-  struct uavcan_protocol_param_GetSetResponse param_resp{};
+  uavcan_protocol_param_GetSetResponse param_resp{};
 
   bool got_opcode_resp = false;
-  struct uavcan_protocol_param_ExecuteOpcodeResponse opcode_resp{};
+  uavcan_protocol_param_ExecuteOpcodeResponse opcode_resp{};
 
   bool got_restart_resp = false;
-  struct uavcan_protocol_RestartNodeResponse restart_resp{};
+  uavcan_protocol_RestartNodeResponse restart_resp{};
 
   bool got_update_resp = false;
-  struct uavcan_protocol_file_BeginFirmwareUpdateResponse update_resp{};
+  uavcan_protocol_file_BeginFirmwareUpdateResponse update_resp{};
 
   uint64_t now_us = 0;
 
@@ -417,7 +417,7 @@ void test_virtual_bus_end_to_end() {
 
   // 5. RTCMStream broadcast from peer -> forwarded to RTCM callback.
   {
-    struct uavcan_equipment_gnss_RTCMStream rtcm{};
+    uavcan_equipment_gnss_RTCMStream rtcm{};
     rtcm.protocol_id = UAVCAN_EQUIPMENT_GNSS_RTCMSTREAM_PROTOCOL_ID_RTCM3;
     rtcm.data.len = 4;
     rtcm.data.data[0] = 0xD3;
@@ -438,7 +438,7 @@ void test_virtual_bus_end_to_end() {
   // 6. param.GetSet (set gnss_rate_hz = 10) + ExecuteOpcode SAVE + reload
   // verify!
   {
-    struct uavcan_protocol_param_GetSetRequest req{};
+    uavcan_protocol_param_GetSetRequest req{};
     req.value.union_tag = UAVCAN_PROTOCOL_PARAM_VALUE_INTEGER_VALUE;
     req.value.integer_value = 10;
     const char* pname = "gnss_rate_hz";
@@ -458,7 +458,7 @@ void test_virtual_bus_end_to_end() {
     CHECK(cfg.get(ParamId::gnss_rate_hz) == 10);
     CHECK(cfg_change_count == 1);
 
-    struct uavcan_protocol_param_ExecuteOpcodeRequest op{};
+    uavcan_protocol_param_ExecuteOpcodeRequest op{};
     op.opcode = UAVCAN_PROTOCOL_PARAM_EXECUTEOPCODE_REQUEST_OPCODE_SAVE;
     uint8_t opbuf[UAVCAN_PROTOCOL_PARAM_EXECUTEOPCODE_REQUEST_MAX_SIZE];
     const int32_t opn =
@@ -479,7 +479,7 @@ void test_virtual_bus_end_to_end() {
 
   // 7. RestartNode: invalid magic rejected, valid magic accepted.
   {
-    struct uavcan_protocol_RestartNodeRequest req{};
+    uavcan_protocol_RestartNodeRequest req{};
     req.magic_number = 0x12345678ULL;
     uint8_t buf[UAVCAN_PROTOCOL_RESTARTNODE_REQUEST_MAX_SIZE];
     int32_t n = dc_encode_uavcan_protocol_RestartNodeRequest(&req, buf, true);
@@ -507,7 +507,7 @@ void test_virtual_bus_end_to_end() {
   // 8. BeginFirmwareUpdate: source_node_id == 0 falls back to requester (100),
   // extracts path.
   {
-    struct uavcan_protocol_file_BeginFirmwareUpdateRequest req{};
+    uavcan_protocol_file_BeginFirmwareUpdateRequest req{};
     req.source_node_id = 0;
     const char* path = "com.thiemar.globalnav-v1-1.0-1.0.deadbeef.bin";
     req.image_file_remote_path.path.len =

@@ -203,7 +203,7 @@ void GnssNode::tick(const NodeStatusInput& status, uint64_t now_us) {
     const bool master_en = config_->get(ParamId::timesync_master) != 0;
     uint64_t prev_tx_ts = 0;
     if (clock_.poll_master_tx(node_.node_id, master_en, now_us, prev_tx_ts)) {
-      struct uavcan_protocol_GlobalTimeSync msg{};
+      uavcan_protocol_GlobalTimeSync msg{};
       msg.previous_transmission_timestamp_usec = prev_tx_ts;
       uint8_t buf[UAVCAN_PROTOCOL_GLOBALTIMESYNC_MAX_SIZE];
       const int32_t n =
@@ -237,7 +237,7 @@ void GnssNode::publish_solution(const drivers::GnssSolution& sol,
 
 void GnssNode::publish_fix2_(const drivers::GnssSolution& sol,
                              uint64_t now_us) {
-  struct uavcan_equipment_gnss_Fix2 msg{};
+  uavcan_equipment_gnss_Fix2 msg{};
   msg.timestamp.usec = clock_.monotonic_to_global(sol.rx_mono_us, now_us);
 
   if (sol.utc_valid && sol.utc_us != 0) {
@@ -310,7 +310,7 @@ void GnssNode::publish_fix2_(const drivers::GnssSolution& sol,
 
 void GnssNode::publish_fix_legacy_(const drivers::GnssSolution& sol,
                                    uint64_t now_us) {
-  struct uavcan_equipment_gnss_Fix msg{};
+  uavcan_equipment_gnss_Fix msg{};
   msg.timestamp.usec = clock_.monotonic_to_global(sol.rx_mono_us, now_us);
 
   if (sol.utc_valid && sol.utc_us != 0) {
@@ -365,7 +365,7 @@ void GnssNode::publish_auxiliary(const drivers::GnssAuxiliary& aux,
       config_->get(ParamId::pub_aux) == 0)
     return;
 
-  struct uavcan_equipment_gnss_Auxiliary msg{};
+  uavcan_equipment_gnss_Auxiliary msg{};
   msg.gdop = clamp_f16(aux.gdop);
   msg.pdop = clamp_f16(aux.pdop);
   msg.hdop = clamp_f16(aux.hdop);
@@ -388,7 +388,7 @@ void GnssNode::publish_auxiliary(const drivers::GnssAuxiliary& aux,
 
 void GnssNode::on_rtcm_(dc_node_t*, const dc_transfer_t* t, void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_equipment_gnss_RTCMStream msg{};
+  uavcan_equipment_gnss_RTCMStream msg{};
   if (dc_decode_uavcan_equipment_gnss_RTCMStream(t->payload, t->length, &msg,
                                                  classic_tao) < 0) {
     return;
@@ -401,7 +401,7 @@ void GnssNode::on_rtcm_(dc_node_t*, const dc_transfer_t* t, void* user) {
 
 void GnssNode::on_timesync_(dc_node_t*, const dc_transfer_t* t, void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_protocol_GlobalTimeSync msg{};
+  uavcan_protocol_GlobalTimeSync msg{};
   if (dc_decode_uavcan_protocol_GlobalTimeSync(t->payload, t->length, &msg,
                                                classic_tao) < 0) {
     return;
@@ -414,13 +414,13 @@ void GnssNode::on_timesync_(dc_node_t*, const dc_transfer_t* t, void* user) {
 void GnssNode::on_param_getset_(dc_node_t* node, const dc_transfer_t* t,
                                 void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_protocol_param_GetSetRequest req{};
+  uavcan_protocol_param_GetSetRequest req{};
   if (dc_decode_uavcan_protocol_param_GetSetRequest(t->payload, t->length, &req,
                                                     classic_tao) < 0) {
     return;
   }
 
-  struct uavcan_protocol_param_GetSetResponse resp{};
+  uavcan_protocol_param_GetSetResponse resp{};
   resp.value.union_tag = UAVCAN_PROTOCOL_PARAM_VALUE_EMPTY;
   resp.default_value.union_tag = UAVCAN_PROTOCOL_PARAM_VALUE_EMPTY;
   resp.min_value.union_tag = UAVCAN_PROTOCOL_PARAM_NUMERICVALUE_EMPTY;
@@ -475,13 +475,13 @@ void GnssNode::on_param_getset_(dc_node_t* node, const dc_transfer_t* t,
 void GnssNode::on_param_opcode_(dc_node_t* node, const dc_transfer_t* t,
                                 void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_protocol_param_ExecuteOpcodeRequest req{};
+  uavcan_protocol_param_ExecuteOpcodeRequest req{};
   if (dc_decode_uavcan_protocol_param_ExecuteOpcodeRequest(
           t->payload, t->length, &req, classic_tao) < 0) {
     return;
   }
 
-  struct uavcan_protocol_param_ExecuteOpcodeResponse resp{};
+  uavcan_protocol_param_ExecuteOpcodeResponse resp{};
   resp.ok = false;
 
   if (self->config_ != nullptr && self->flash_ != nullptr) {
@@ -509,13 +509,13 @@ void GnssNode::on_param_opcode_(dc_node_t* node, const dc_transfer_t* t,
 void GnssNode::on_restart_(dc_node_t* node, const dc_transfer_t* t,
                            void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_protocol_RestartNodeRequest req{};
+  uavcan_protocol_RestartNodeRequest req{};
   if (dc_decode_uavcan_protocol_RestartNodeRequest(t->payload, t->length, &req,
                                                    classic_tao) < 0) {
     return;
   }
 
-  struct uavcan_protocol_RestartNodeResponse resp{};
+  uavcan_protocol_RestartNodeResponse resp{};
   resp.ok =
       (req.magic_number == UAVCAN_PROTOCOL_RESTARTNODE_REQUEST_MAGIC_NUMBER);
   if (resp.ok && self->restart_ == RestartAction::none) {
@@ -534,13 +534,13 @@ void GnssNode::on_restart_(dc_node_t* node, const dc_transfer_t* t,
 void GnssNode::on_begin_update_(dc_node_t* node, const dc_transfer_t* t,
                                 void* user) {
   auto* self = static_cast<GnssNode*>(user);
-  struct uavcan_protocol_file_BeginFirmwareUpdateRequest req{};
+  uavcan_protocol_file_BeginFirmwareUpdateRequest req{};
   if (dc_decode_uavcan_protocol_file_BeginFirmwareUpdateRequest(
           t->payload, t->length, &req, classic_tao) < 0) {
     return;
   }
 
-  struct uavcan_protocol_file_BeginFirmwareUpdateResponse resp{};
+  uavcan_protocol_file_BeginFirmwareUpdateResponse resp{};
   if (self->restart_ == RestartAction::firmware_update) {
     resp.error =
         UAVCAN_PROTOCOL_FILE_BEGINFIRMWAREUPDATE_RESPONSE_ERROR_IN_PROGRESS;

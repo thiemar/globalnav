@@ -10,23 +10,30 @@
 namespace globalnav {
 
 enum class ParamId : uint8_t {
-  can_node_id =
-      0,  // 0 = use µBL bootloader allocation handoff, 1..127 = static node ID
-  can_bitrate,     // 0 = mubl handoff or 1 Mbps default; else 125000, 250000,
-                   // 500000, 1000000
-  gnss_rate_hz,    // 1..10 Hz navigation rate (default 5 Hz; 10 Hz supported in
-                   // GPS+SBAS)
-  gnss_dyn_model,  // u-blox dynamic platform model (0..8, default 8 = airborne
-                   // <4g)
-  gnss_sbas,       // 0 = disabled, 1 = enabled (default 1)
-  gnss_baud,      // target NEO-7N UART baud rate (9600..230400, default 115200)
-  gnss_min_elev,  // minimum satellite elevation mask in degrees (0..45, default
-                  // 5)
-  pub_fix2,       // publish uavcan.equipment.gnss.Fix2 (default 1)
-  pub_fix_legacy,   // publish legacy uavcan.equipment.gnss.Fix (default 0)
-  pub_aux,          // publish uavcan.equipment.gnss.Auxiliary (default 1)
-  pub_ecef,         // include ECEFPositionVelocity in Fix2 (default 1)
-  timesync_master,  // publish GlobalTimeSync when GNSS time locked (default 1)
+  // 0 = use uBL bootloader allocation handoff, 1..127 = static node ID.
+  can_node_id = 0,
+  // 0 = mubl handoff or 1 Mbps default; else 125000, 250000, 500000, 1000000.
+  can_bitrate,
+  // 1..10 Hz navigation rate (default 5 Hz; 10 Hz supported in GPS+SBAS).
+  gnss_rate_hz,
+  // u-blox dynamic platform model (0..8, default 8 = airborne <4g).
+  gnss_dyn_model,
+  // 0 = disabled, 1 = enabled (default 1).
+  gnss_sbas,
+  // Target NEO-7N UART baud rate (9600..230400, default 115200).
+  gnss_baud,
+  // Minimum satellite elevation mask in degrees (0..45, default 5).
+  gnss_min_elev,
+  // Publish uavcan.equipment.gnss.Fix2 (default 1).
+  pub_fix2,
+  // Publish legacy uavcan.equipment.gnss.Fix (default 0).
+  pub_fix_legacy,
+  // Publish uavcan.equipment.gnss.Auxiliary (default 1).
+  pub_aux,
+  // Include ECEFPositionVelocity in Fix2 (default 1).
+  pub_ecef,
+  // Publish GlobalTimeSync when GNSS time locked (default 1).
+  timesync_master,
   count
 };
 
