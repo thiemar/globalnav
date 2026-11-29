@@ -27,6 +27,12 @@ cmake --preset gps001-rev1 && cmake --build --preset gps001-rev1
 
 # Standalone SWD build (no bootloader)
 cmake --preset gps001-rev1-swd && cmake --build --preset gps001-rev1-swd
+
+# Formatting and static analysis (clang-format 18 + clang-tidy 18)
+git ls-files 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'boards/*.h' 'boards/*.hpp' 'boards/*.c' 'boards/*.cpp' 'tests/*.h' 'tests/*.hpp' 'tests/*.c' 'tests/*.cpp' \
+  | grep -v '^src/dronecan/dronecan\.[ch]$' | xargs clang-format-18 --dry-run -Werror
+cmake --preset host -B build-tidy -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+run-clang-tidy-18 -p build-tidy -quiet "$PWD/(src/(core|drivers)|tests)/"
 ```
 
 ## Board-Specific Notes
