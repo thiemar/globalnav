@@ -1,25 +1,10 @@
 #include "core/gnss_time.hpp"
 
+#include "mcu_geo.h"
+
 namespace globalnav {
 
 namespace {
-
-constexpr uint64_t gps_unix_epoch_offset_s =
-    315964800ULL;  // 1980-01-06T00:00:00Z - 1970-01-01T00:00:00Z
-constexpr uint64_t seconds_per_week = 604800ULL;
-
-// Howard Hinnant's exact civil-from-days formula: days since 1970-01-01.
-int64_t days_from_civil(int32_t y, uint32_t m, uint32_t d) {
-  y -= (m <= 2) ? 1 : 0;
-  const int32_t era = (y >= 0 ? y : y - 399) / 400;
-  const uint32_t yoe = static_cast<uint32_t>(y - era * 400);
-  const uint32_t doy =
-      (153U * (m + (m > 2 ? static_cast<uint32_t>(-3) : 9U)) + 2U) / 5U + d -
-      1U;
-  const uint32_t doe = yoe * 365U + yoe / 4U - yoe / 100U + doy;
-  return static_cast<int64_t>(era) * 146097LL + static_cast<int64_t>(doe) -
-         719468LL;
-}
 
 uint64_t abs_diff_u64(uint64_t a, uint64_t b) {
   return (a >= b) ? (a - b) : (b - a);
@@ -31,45 +16,20 @@ int64_t abs_i64(int64_t v) { return v < 0 ? -v : v; }
 
 uint64_t civil_to_utc_us(uint16_t year, uint8_t month, uint8_t day,
                          uint8_t hour, uint8_t min, uint8_t sec, int32_t nano) {
-  if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 ||
-      hour > 23 || min > 59 || sec > 60) {
-    return 0;
-  }
-  const int64_t days = days_from_civil(year, month, day);
-  if (days < 0) return 0;
-  const int64_t total_s = days * 86400LL + static_cast<int64_t>(hour) * 3600LL +
-                          static_cast<int64_t>(min) * 60LL +
-                          static_cast<int64_t>(sec);
-  // Round nanoseconds to nearest microsecond (nano can be negative in UBX
-  // NAV-PVT).
-  const int64_t frac_us = (nano >= 0)
-                              ? ((static_cast<int64_t>(nano) + 500LL) / 1000LL)
-                              : ((static_cast<int64_t>(nano) - 500LL) / 1000LL);
-  const int64_t total_us = total_s * 1000000LL + frac_us;
-  return total_us > 0 ? static_cast<uint64_t>(total_us) : 0ULL;
+  return mcu_geo_civil_to_utc_us(year, month, day, hour, min, sec, nano);
 }
 
 uint64_t gps_to_gps_epoch_us(uint16_t week, uint32_t itow_ms, int32_t ftow_ns) {
-  if (week == 0 && itow_ms == 0) return 0;
-  const int64_t base_us =
-      static_cast<int64_t>(gps_unix_epoch_offset_s +
-                           static_cast<uint64_t>(week) * seconds_per_week) *
-          1000000LL +
-      static_cast<int64_t>(itow_ms) * 1000LL;
-  const int64_t frac_us =
-      (ftow_ns >= 0) ? ((static_cast<int64_t>(ftow_ns) + 500LL) / 1000LL)
-                     : ((static_cast<int64_t>(ftow_ns) - 500LL) / 1000LL);
-  const int64_t result = base_us + frac_us;
-  return result > 0 ? static_cast<uint64_t>(result) : 0ULL;
+  return mcu_geo_gps_to_gps_epoch_us(week, itow_ms, ftow_ns);
 }
 
 uint64_t gps_to_utc_us(uint16_t week, uint32_t itow_ms, int32_t ftow_ns,
                        int8_t gps_utc_leap_s) {
-  const uint64_t gps_us = gps_to_gps_epoch_us(week, itow_ms, ftow_ns);
-  if (gps_us == 0) return 0;
-  const int64_t utc_us = static_cast<int64_t>(gps_us) -
-                         static_cast<int64_t>(gps_utc_leap_s) * 1000000LL;
-  return utc_us > 0 ? static_cast<uint64_t>(utc_us) : 0ULL;
+  return mcu_geo_gps_to_utc_us(week, itow_ms, ftow_ns, gps_utc_leap_s);
+}
+
+uint8_t ubx_leap_to_dronecan(int8_t gps_utc_leap_s, bool valid) {
+  return mcu_geo_ubx_leap_to_dronecan(gps_utc_leap_s, valid);
 }
 
 void TimeSyncClock::reset() { *this = TimeSyncClock{}; }

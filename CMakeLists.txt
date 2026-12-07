@@ -25,6 +25,17 @@ include("${GLOBALNAV_BOARD_DIR}/board.cmake")
 
 add_subdirectory(third_party/mucore)
 
+set(MCU_GEO_NO_LIBM ON CACHE BOOL "Build mcu-geo without libm" FORCE)
+set(MCU_GEO_BUILD_TESTS OFF CACHE BOOL "Build mcu-geo unit tests" FORCE)
+add_subdirectory(third_party/mcu-geo EXCLUDE_FROM_ALL)
+foreach(_mcu_geo_tgt mcu_geo_nav mcu_geo_wgs84 mcu_geo_gnss_time)
+    get_target_property(_mcu_geo_inc ${_mcu_geo_tgt} INTERFACE_INCLUDE_DIRECTORIES)
+    if(_mcu_geo_inc)
+        set_target_properties(${_mcu_geo_tgt} PROPERTIES
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_mcu_geo_inc}")
+    endif()
+endforeach()
+
 # Short git hash stamped into the µBL application descriptor and GetNodeInfo.
 execute_process(COMMAND git rev-parse --short=8 HEAD
                 WORKING_DIRECTORY "${GLOBALNAV_ROOT}"
@@ -48,6 +59,7 @@ add_library(globalnav_core STATIC
 )
 target_include_directories(globalnav_core PUBLIC src)
 target_link_libraries(globalnav_core PUBLIC mucore::core globalnav_dronecan)
+target_link_libraries(globalnav_core PRIVATE mcu_geo::nav mcu_geo::wgs84 mcu_geo::gnss_time)
 target_compile_options(globalnav_core PRIVATE ${MUCORE_WARNINGS}
                        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>)
 
@@ -80,7 +92,7 @@ else()
             src/app/gnss_task.cpp
             src/app/main.cpp
             src/app/status_task.cpp
-        LIBRARIES globalnav_core globalnav_dronecan
+        LIBRARIES globalnav_core globalnav_dronecan mcu_geo_nav mcu_geo_wgs84 mcu_geo_gnss_time
         INCLUDE_DIRS "${GLOBALNAV_ROOT}/src"
     )
 endif()

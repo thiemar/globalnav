@@ -26,11 +26,7 @@ uint64_t gps_to_utc_us(uint16_t week, uint32_t itow_ms, int32_t ftow_ns,
 // UBX NAV-TIMEGPS reports GPS - UTC (18 s since 2017); DroneCAN
 // Fix2.num_leap_seconds counts accumulated leap seconds since 1972 (27 s since
 // 2017, i.e., gps_utc_leap_s + 9).
-inline uint8_t ubx_leap_to_dronecan(int8_t gps_utc_leap_s, bool valid) {
-  if (!valid || gps_utc_leap_s < 0) return 0;
-  const int32_t total = static_cast<int32_t>(gps_utc_leap_s) + 9;
-  return (total > 0 && total <= 255) ? static_cast<uint8_t>(total) : 0;
-}
+uint8_t ubx_leap_to_dronecan(int8_t gps_utc_leap_s, bool valid);
 
 class TimeSyncClock {
  public:

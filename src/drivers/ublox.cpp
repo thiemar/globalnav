@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "core/gnss_time.hpp"
+#include "mcu_geo.h"
 
 namespace globalnav::drivers {
 
@@ -93,6 +94,21 @@ void put_u32(uint8_t* p, uint32_t v) {
   p[1] = static_cast<uint8_t>((v >> 8) & 0xFFU);
   p[2] = static_cast<uint8_t>((v >> 16) & 0xFFU);
   p[3] = static_cast<uint8_t>((v >> 24) & 0xFFU);
+}
+
+// Convert signed ECEF coordinate in centimetres (UBX-NAV-SOL native) to
+// 2^-10 m Q10 ticks (< 0.5 mm rounding error, 32-bit division only, zero
+// double).
+int64_t ecef_cm_to_q10(int32_t cm) {
+  const int32_t m = cm / 100;
+  const int32_t rem_cm = cm - m * 100;
+  const int32_t rem_q10 = (rem_cm * 1024 + (rem_cm >= 0 ? 50 : -50)) / 100;
+  return static_cast<int64_t>(m) * 1024LL + static_cast<int64_t>(rem_q10);
+}
+
+int32_t round_m_to_mm(float m) {
+  const float mm = m * 1000.0f;
+  return static_cast<int32_t>(mm + (mm >= 0.0f ? 0.5f : -0.5f));
 }
 
 }  // namespace
@@ -701,6 +717,7 @@ void UbloxDriver::handle_mon_ver() {
 
 void UbloxDriver::flush_pending_solution() {
   if (!pending_sol_) return;
+  bool ecef_lla_ok = false;
   if (have_sol_ecef_ && sol_ecef_itow_ == staged_sol_.itow_ms) {
     staged_sol_.has_ecef = true;
     for (int i = 0; i < 3; i++) {
@@ -709,6 +726,33 @@ void UbloxDriver::flush_pending_solution() {
     }
     staged_sol_.ecef_p_acc_m = sol_ecef_p_acc_m_;
     staged_sol_.ecef_s_acc_m_s = sol_ecef_s_acc_m_s_;
+
+    // Derive WGS84 geodetic lat/lon/HAE and EGM2008 MSL directly from ECEF
+    // using sfwa/mcu-geo rather than u-blox's internal EGM96/LLH conversion.
+    const mcu_geo_ecef_q10_t ecef_q10{
+        ecef_cm_to_q10(sol_ecef_pos_cm_[0]),
+        ecef_cm_to_q10(sol_ecef_pos_cm_[1]),
+        ecef_cm_to_q10(sol_ecef_pos_cm_[2]),
+    };
+    mcu_geo_lla_e8_t lla{};
+    if (mcu_geo_wgs84_ecef_q10_to_lla_e8(&ecef_q10, &lla)) {
+      staged_sol_.lat_deg_1e8 = lla.lat_e8;
+      staged_sol_.lon_deg_1e8 = lla.lon_e8;
+      staged_sol_.height_ellipsoid_mm = lla.hae_mm;
+      const float lat_deg = mcu_geo_e8_to_deg(lla.lat_e8);
+      const float lon_deg = mcu_geo_e8_to_deg(lla.lon_e8);
+      const float geoid_n_m = mcu_geo_egm2008_dct15(lat_deg, lon_deg);
+      const int32_t geoid_n_mm =
+          std::isfinite(geoid_n_m) ? round_m_to_mm(geoid_n_m) : 0;
+      staged_sol_.height_msl_mm = lla.hae_mm - geoid_n_mm;
+      ecef_lla_ok = true;
+    }
+  }
+  if (!ecef_lla_ok && staged_sol_.status >= GnssFixStatus::fix_2d) {
+    // Do not publish a 2D/3D fix without valid ECEF-derived geodetic coords.
+    staged_sol_.status = GnssFixStatus::no_fix;
+    staged_sol_.mode = GnssMode::single;
+    staged_sol_.sub_mode = GnssSubMode::dgps_other;
   }
   latest_sol_ = staged_sol_;
   solution_ready_ = true;
@@ -781,11 +825,8 @@ void UbloxDriver::handle_nav_pvt(uint64_t now_us) {
   }
 
   sol.sats_used = p_buf_[23];
-  // UBX lon/lat are 1e-7 deg -> DroneCAN Fix2 expects 1e-8 deg.
-  sol.lon_deg_1e8 = static_cast<int64_t>(get_i32(p_buf_ + 24)) * 10LL;
-  sol.lat_deg_1e8 = static_cast<int64_t>(get_i32(p_buf_ + 28)) * 10LL;
-  sol.height_ellipsoid_mm = get_i32(p_buf_ + 32);
-  sol.height_msl_mm = get_i32(p_buf_ + 36);
+  // Geodetic lat/lon/HAE/MSL are computed from NAV-SOL ECEF via sfwa/mcu-geo
+  // in flush_pending_solution(), rather than using u-blox NAV-PVT outputs.
 
   sol.h_acc_m = static_cast<float>(get_u32(p_buf_ + 40)) * 1e-3f;
   sol.v_acc_m = static_cast<float>(get_u32(p_buf_ + 44)) * 1e-3f;
@@ -824,9 +865,12 @@ void UbloxDriver::handle_nav_sol() {
 
   // ECEF coordinates are cm -> mm (* 10); velocities are cm/s -> m/s (* 0.01f).
   sol_ecef_itow_ = itow;
-  sol_ecef_pos_mm_[0] = static_cast<int64_t>(get_i32(p_buf_ + 12)) * 10LL;
-  sol_ecef_pos_mm_[1] = static_cast<int64_t>(get_i32(p_buf_ + 16)) * 10LL;
-  sol_ecef_pos_mm_[2] = static_cast<int64_t>(get_i32(p_buf_ + 20)) * 10LL;
+  sol_ecef_pos_cm_[0] = get_i32(p_buf_ + 12);
+  sol_ecef_pos_cm_[1] = get_i32(p_buf_ + 16);
+  sol_ecef_pos_cm_[2] = get_i32(p_buf_ + 20);
+  sol_ecef_pos_mm_[0] = static_cast<int64_t>(sol_ecef_pos_cm_[0]) * 10LL;
+  sol_ecef_pos_mm_[1] = static_cast<int64_t>(sol_ecef_pos_cm_[1]) * 10LL;
+  sol_ecef_pos_mm_[2] = static_cast<int64_t>(sol_ecef_pos_cm_[2]) * 10LL;
   sol_ecef_p_acc_m_ = static_cast<float>(get_u32(p_buf_ + 24)) * 1e-2f;
   sol_ecef_vel_m_s_[0] = static_cast<float>(get_i32(p_buf_ + 28)) * 1e-2f;
   sol_ecef_vel_m_s_[1] = static_cast<float>(get_i32(p_buf_ + 32)) * 1e-2f;
