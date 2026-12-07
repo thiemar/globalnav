@@ -226,7 +226,7 @@ void push_nav_timegps(MockNeo7Uart& uart, uint32_t itow, int32_t ftow,
   uart.push_ubx(0x01, 0x20, p, sizeof(p));
 }
 
-void push_nav_pvt(MockNeo7Uart& uart, uint32_t itow) {
+void push_nav_pvt(MockNeo7Uart& uart, uint32_t itow, uint8_t fix_type = 3) {
   // u-blox 7 NAV-PVT is 84 bytes.
   uint8_t p[84]{};
   put_u32(p + 0, itow);
@@ -238,13 +238,15 @@ void push_nav_pvt(MockNeo7Uart& uart, uint32_t itow) {
   p[10] = 45;
   p[11] = 0x03;  // validDate | validTime
   put_i32(p + 16, 0);
-  p[20] = 3;                    // 3D fix
-  p[21] = 0x03;                 // gnssFixOK | diffSoln (SBAS)
-  p[23] = 11;                   // numSV
-  put_i32(p + 24, 1512093000);  // 151.2093 deg E (Sydney)
-  put_i32(p + 28, -338688000);  // -33.8688 deg S
-  put_i32(p + 32, 65000);       // 65.0 m ellipsoid
-  put_i32(p + 36, 42000);       // 42.0 m MSL
+  p[20] = fix_type;  // 3 = 3D fix, 5 = time only
+  p[21] = 0x03;      // gnssFixOK | diffSoln (SBAS)
+  p[23] = 11;        // numSV
+  // Populate deliberately bogus u-blox geodetic outputs to verify UbloxDriver
+  // derives lat/lon/HAE/MSL strictly from NAV-SOL ECEF via sfwa/mcu-geo.
+  put_i32(p + 24, -987654300);  // bogus lon
+  put_i32(p + 28, 123456700);   // bogus lat
+  put_i32(p + 32, 999000);      // bogus HAE
+  put_i32(p + 36, -888000);     // bogus MSL
   put_u32(p + 40, 1200);        // hAcc = 1.2 m
   put_u32(p + 44, 1800);        // vAcc = 1.8 m
   put_i32(p + 48, 12500);       // velN = 12.5 m/s
@@ -255,21 +257,24 @@ void push_nav_pvt(MockNeo7Uart& uart, uint32_t itow) {
   uart.push_ubx(0x01, 0x07, p, sizeof(p));
 }
 
-void push_nav_sol(MockNeo7Uart& uart, uint32_t itow, int16_t week) {
+void push_nav_sol(MockNeo7Uart& uart, uint32_t itow, int16_t week,
+                  int32_t ecef_x_cm = -464609857, int32_t ecef_y_cm = 255323234,
+                  int32_t ecef_z_cm = -353440861) {
   uint8_t p[52]{};
   put_u32(p + 0, itow);
   put_i32(p + 4, 0);
   put_i16(p + 8, week);
-  p[10] = 3;                    // 3D fix
-  p[11] = 0x0F;                 // GPSfixOK | DiffSoln | WKNSET | TOWSET
-  put_i32(p + 12, -464600000);  // ecefX cm -> -4,646,000,000 mm
-  put_i32(p + 16, 255300000);   // ecefY cm
-  put_i32(p + 20, -353400000);  // ecefZ cm
-  put_u32(p + 24, 150);         // pAcc = 1.50 m
-  put_i32(p + 28, 500);         // ecefVX = 5.00 m/s
-  put_i32(p + 32, -250);        // ecefVY = -2.50 m/s
-  put_i32(p + 36, 125);         // ecefVZ = 1.25 m/s
-  put_u32(p + 40, 20);          // sAcc = 0.20 m/s
+  p[10] = 3;     // 3D fix
+  p[11] = 0x0F;  // GPSfixOK | DiffSoln | WKNSET | TOWSET
+  put_i32(p + 12,
+          ecef_x_cm);  // ecefX cm (default: Sydney -33.8688, 151.2093, 65m)
+  put_i32(p + 16, ecef_y_cm);  // ecefY cm
+  put_i32(p + 20, ecef_z_cm);  // ecefZ cm
+  put_u32(p + 24, 150);        // pAcc = 1.50 m
+  put_i32(p + 28, 500);        // ecefVX = 5.00 m/s
+  put_i32(p + 32, -250);       // ecefVY = -2.50 m/s
+  put_i32(p + 36, 125);        // ecefVZ = 1.25 m/s
+  put_u32(p + 40, 20);         // sAcc = 0.20 m/s
   uart.push_ubx(0x01, 0x06, p, sizeof(p));
 }
 
@@ -352,10 +357,13 @@ void test_autobaud_config_and_navigation() {
   CHECK(sol.mode == GnssMode::dgps);
   CHECK(sol.sub_mode == GnssSubMode::dgps_sbas);
   CHECK(sol.sats_used == 11);
-  CHECK(sol.lat_deg_1e8 == -3386880000LL);
-  CHECK(sol.lon_deg_1e8 == 15120930000LL);
-  CHECK(sol.height_ellipsoid_mm == 65000);
-  CHECK(sol.height_msl_mm == 42000);
+  // Lat/lon/HAE derived from NAV-SOL ECEF (1 cm resolution) via mcu-geo WGS84,
+  // and MSL derived via mcu-geo EGM2008 DCT-15 (~+23.0 m undulation in Sydney).
+  CHECK(sol.lat_deg_1e8 >= -3386880020LL && sol.lat_deg_1e8 <= -3386879980LL);
+  CHECK(sol.lon_deg_1e8 >= 15120929980LL && sol.lon_deg_1e8 <= 15120930020LL);
+  CHECK(sol.height_ellipsoid_mm >= 64985 && sol.height_ellipsoid_mm <= 65015);
+  const int32_t sydney_geoid_mm = sol.height_ellipsoid_mm - sol.height_msl_mm;
+  CHECK(sydney_geoid_mm >= 21500 && sydney_geoid_mm <= 24500);
   CHECK_NEAR(sol.vel_ned_m_s[0], 12.5f, 1e-3f);
   CHECK_NEAR(sol.vel_ned_m_s[1], -3.2f, 1e-3f);
   CHECK_NEAR(sol.vel_ned_m_s[2], 0.4f, 1e-3f);
@@ -366,7 +374,7 @@ void test_autobaud_config_and_navigation() {
   CHECK(sol.utc_valid && sol.utc_us == 1795861845000000ULL);
   CHECK(sol.num_leap_seconds == 27);
   CHECK(sol.has_ecef);
-  CHECK(sol.ecef_pos_mm[0] == -4646000000LL);
+  CHECK(sol.ecef_pos_mm[0] == -4646098570LL);
   CHECK_NEAR(sol.ecef_vel_m_s[0], 5.0f, 1e-3f);
 
   GnssAuxiliary aux{};
@@ -383,7 +391,8 @@ void test_autobaud_config_and_navigation() {
   CHECK(uart.rtcm_seen.size() == sizeof(rtcm));
   CHECK(std::memcmp(uart.rtcm_seen.data(), rtcm, sizeof(rtcm)) == 0);
 
-  // Verify NAV-PVT without NAV-SOL still flushes after coalescing timeout.
+  // Verify NAV-PVT without NAV-SOL still flushes after coalescing timeout,
+  // does not adopt u-blox geodetic values, and downgrades 3D fix to no_fix.
   push_nav_pvt(uart, itow + 100);
   t += 5000ULL;
   drv.poll(t);
@@ -392,6 +401,11 @@ void test_autobaud_config_and_navigation() {
   drv.poll(t);
   CHECK(drv.take_solution(sol));
   CHECK(!sol.has_ecef);
+  CHECK(sol.status == GnssFixStatus::no_fix);
+  CHECK(sol.lat_deg_1e8 == 0);
+  CHECK(sol.lon_deg_1e8 == 0);
+  CHECK(sol.height_ellipsoid_mm == 0);
+  CHECK(sol.height_msl_mm == 0);
 
   // Live reconfigure updates rate and dynamic model.
   s.rate_hz = 5;
@@ -459,10 +473,87 @@ void test_reset_recovery_on_unresponsive_receiver() {
   CHECK(drv.stats().resets >= 1);
 }
 
+void test_ecef_to_geodetic_and_egm2008() {
+  MockNeo7Uart uart;
+  MockResetPin reset_n;
+  UbloxDriver drv;
+
+  uart.neo_baud = 115200;
+  UbloxSettings s = UbloxSettings::defaults();
+  uint64_t t = 0;
+  drv.init(&uart, &reset_n, s, t);
+  for (int i = 0; i < 400 && !drv.configured(); i++) {
+    t += 10000ULL;
+    drv.poll(t);
+  }
+  CHECK(drv.configured());
+
+  GnssSolution sol{};
+
+  // 1. South India (8.0 deg N, 78.0 deg E, 100.0 m HAE): deep negative EGM2008
+  //    geoid undulation (N ~ -97 m -> MSL ~ +197 m). Also verify NAV-SOL
+  //    arriving before NAV-PVT flushes immediately.
+  push_nav_sol(uart, 1000U, 2446, 131328957, 617854166, 88179382);
+  push_nav_pvt(uart, 1000U);
+  t += 10000ULL;
+  drv.poll(t);
+  CHECK(drv.take_solution(sol));
+  CHECK(sol.has_ecef);
+  CHECK(sol.status == GnssFixStatus::fix_3d);
+  CHECK(sol.lat_deg_1e8 >= 799999980LL && sol.lat_deg_1e8 <= 800000020LL);
+  CHECK(sol.lon_deg_1e8 >= 7799999980LL && sol.lon_deg_1e8 <= 7800000020LL);
+  CHECK(sol.height_ellipsoid_mm >= 99985 && sol.height_ellipsoid_mm <= 100015);
+  const int32_t india_geoid_mm = sol.height_ellipsoid_mm - sol.height_msl_mm;
+  CHECK(india_geoid_mm >= -104000 && india_geoid_mm <= -97000);
+  CHECK(sol.height_msl_mm > sol.height_ellipsoid_mm);
+
+  // 2. Reykjavik (64.15 deg N, -21.95 deg W, 50.0 m HAE): large positive
+  //    EGM2008 geoid undulation (N ~ +67 m -> MSL ~ -17 m).
+  push_nav_pvt(uart, 2000U);
+  push_nav_sol(uart, 2000U, 2446, 258642313, -104235818, 571707059);
+  t += 10000ULL;
+  drv.poll(t);
+  CHECK(drv.take_solution(sol));
+  CHECK(sol.has_ecef);
+  CHECK(sol.status == GnssFixStatus::fix_3d);
+  CHECK(sol.lat_deg_1e8 >= 6414999975LL && sol.lat_deg_1e8 <= 6415000025LL);
+  CHECK(sol.lon_deg_1e8 >= -2195000025LL && sol.lon_deg_1e8 <= -2194999975LL);
+  CHECK(sol.height_ellipsoid_mm >= 49975 && sol.height_ellipsoid_mm <= 50025);
+  const int32_t iceland_geoid_mm = sol.height_ellipsoid_mm - sol.height_msl_mm;
+  CHECK(iceland_geoid_mm >= 64000 && iceland_geoid_mm <= 70000);
+  CHECK(sol.height_msl_mm < 0);
+
+  // 3. Invalid ECEF (0, 0, 0) with 3D fix in NAV-PVT -> downgraded to no_fix
+  //    and zero geodetic coordinates.
+  push_nav_pvt(uart, 3000U, 3);
+  push_nav_sol(uart, 3000U, 2446, 0, 0, 0);
+  t += 10000ULL;
+  drv.poll(t);
+  CHECK(drv.take_solution(sol));
+  CHECK(sol.has_ecef);
+  CHECK(sol.status == GnssFixStatus::no_fix);
+  CHECK(sol.lat_deg_1e8 == 0);
+  CHECK(sol.lon_deg_1e8 == 0);
+  CHECK(sol.height_ellipsoid_mm == 0);
+  CHECK(sol.height_msl_mm == 0);
+
+  // 4. Time-only fix with invalid ECEF preserves time_only and UTC validity.
+  push_nav_pvt(uart, 4000U, 5);
+  push_nav_sol(uart, 4000U, 2446, 0, 0, 0);
+  t += 10000ULL;
+  drv.poll(t);
+  CHECK(drv.take_solution(sol));
+  CHECK(sol.status == GnssFixStatus::time_only);
+  CHECK(sol.utc_valid);
+  CHECK(sol.lat_deg_1e8 == 0);
+  CHECK(sol.lon_deg_1e8 == 0);
+}
+
 }  // namespace
 
 TEST_MAIN({
   test_autobaud_config_and_navigation();
   test_nmea_baud_lock();
   test_reset_recovery_on_unresponsive_receiver();
+  test_ecef_to_geodetic_and_egm2008();
 })

@@ -238,6 +238,7 @@ class UbloxDriver {
   // Cached ECEF solution from NAV-SOL (matched by iTOW to NAV-PVT)
   bool have_sol_ecef_ = false;
   uint32_t sol_ecef_itow_ = 0;
+  int32_t sol_ecef_pos_cm_[3]{};
   int64_t sol_ecef_pos_mm_[3]{};
   float sol_ecef_vel_m_s_[3]{};
   float sol_ecef_p_acc_m_ = 0.0f;
